@@ -48,6 +48,14 @@ const SEED = {
     { id: "i3", clientId: "c1", num: "2025-003", amount: 350, status: "en attente", date: "2025-06-01", dueDate: "2025-06-30", desc: "Pack Essentiel — Juin 2025" },
     { id: "i4", clientId: "c2", num: "2025-004", amount: 600, status: "en attente", date: "2025-06-01", dueDate: "2025-06-30", desc: "Pack Premium — Juin 2025" },
   ],
+  profile: {
+    companyName: "ForkDigital",
+    address: "1 Rue du Digital, 75000 Paris",
+    siret: "123 456 789 00010",
+    tva: "FR00123456789",
+    email: "contact@forkdigital.fr",
+    phone: "01 23 45 67 89"
+  },
   calendar: [
     { id: "e1", clientId: "c1", date: "2025-06-09", platform: "gmb", content: "Post spécial menu d'été", status: "prévu" },
     { id: "e2", clientId: "c1", date: "2025-06-10", platform: "instagram", content: "Photo tartare de thon", status: "prévu" },
@@ -62,6 +70,88 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 const fmt = (n) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const today = () => new Date().toISOString().slice(0, 10);
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—";
+const packMrr = (pack) => pack === "Starter" ? 150 : pack === "Premium" ? 600 : 350;
+const invoiceNumber = (count) => `${new Date().getFullYear()}-${String(count).padStart(3, "0")}`;
+const invoiceMonthLabel = (date) => new Date(date).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+const ensureMonthlyInvoices = (d) => {
+  const month = new Date().toISOString().slice(0, 7);
+  const existing = new Set(d.invoices.filter(i => i.date?.slice(0, 7) === month).map(i => i.clientId));
+  const lastDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  let nextCount = d.invoices.length + 1;
+  const newInvoices = d.clients.filter(c => c.status === "actif" && !existing.has(c.id)).map(c => ({
+    id: uid(),
+    clientId: c.id,
+    num: invoiceNumber(nextCount++),
+    amount: c.mrr,
+    status: "en attente",
+    date: `${month}-01`,
+    dueDate: `${month}-${String(lastDay).padStart(2, "0")}`,
+    desc: `Pack ${c.pack} — ${invoiceMonthLabel(`${month}-01`)}`
+  }));
+  return newInvoices.length ? { ...d, invoices: [...d.invoices, ...newInvoices] } : d;
+};
+
+const buildInvoiceHtml = (invoice, client, profile) => {
+  const dueDate = invoice.dueDate ? fmtDate(invoice.dueDate) : "";
+  const companyName = profile?.companyName || "ForkDigital";
+  const companyAddress = profile?.address || "";
+  const companySiret = profile?.siret || "";
+  const companyTva = profile?.tva || "";
+  const companyEmail = profile?.email || "";
+  const companyPhone = profile?.phone || "";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Facture ${invoice.num}</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;padding:24px;}
+    header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;gap:20px;}
+    h1{font-size:24px;margin:0;}
+    section{margin-bottom:20px;}
+    table{width:100%;border-collapse:collapse;margin-top:16px;}
+    td,th{padding:10px;border:1px solid #ddd;text-align:left;vertical-align:top;}
+    tfoot th{border-top:2px solid #1a1a1a;}
+    .total{font-size:18px;font-weight:700;}
+    .badge{display:inline-block;padding:6px 12px;background:#F4EDDB;color:#6A5100;border-radius:999px;font-weight:700;}
+  </style></head><body>
+    <header>
+      <div>
+        <div style="font-size:28px;font-weight:700;line-height:1.1;">${companyName}</div>
+        <div style="color:#555;margin-top:8px;">Facture professionnelle</div>
+        <div style="margin-top:8px;font-size:13px;color:#555;">${companyAddress}</div>
+        <div style="margin-top:4px;font-size:13px;color:#555;">SIRET: ${companySiret} · TVA: ${companyTva}</div>
+      </div>
+      <div style="text-align:right;min-width:170px;">
+        <div style="font-size:14px;color:#555;">N° ${invoice.num}</div>
+        <div style="margin-top:6px;">Date : ${fmtDate(invoice.date)}</div>
+        <div>Échéance : ${dueDate}</div>
+        <div style="margin-top:10px;font-size:13px;color:#555;">${companyEmail}</div>
+        <div style="font-size:13px;color:#555;">${companyPhone}</div>
+      </div>
+    </header>
+    <section>
+      <div style="margin-bottom:12px;font-weight:700;">Client</div>
+      <div>${client.name}</div>
+      <div>${client.type}</div>
+      <div>${client.contact} ${client.email ? `· ${client.email}` : client.phone ? `· ${client.phone}` : ""}</div>
+    </section>
+    <section>
+      <div style="margin-bottom:12px;font-weight:700;">Description</div>
+      <div>${invoice.desc}</div>
+    </section>
+    <section>
+      <table>
+        <thead><tr><th>Désignation</th><th style="width:140px">Montant</th></tr></thead>
+        <tbody>
+          <tr><td>${invoice.desc}</td><td>${fmt(invoice.amount)}</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><th>Total</th><th>${fmt(invoice.amount)}</th></tr>
+        </tfoot>
+      </table>
+    </section>
+    <section style="margin-top:24px;color:#555;font-size:13px;">
+      Merci de votre confiance. Paiement à 30 jours selon les conditions convenues.
+    </section>
+    <script>window.onload=function(){window.print();};</script>
+  </body></html>`;
+};
 
 const PLATFORM_COLOR = { instagram: "#E1306C", facebook: "#1877F2", gmb: C.gold, tiktok: "#000", rapport: C.purple };
 const PLATFORM_ICON  = { instagram: "📸", facebook: "📘", gmb: "📍", tiktok: "🎵", rapport: "📊" };
@@ -237,15 +327,16 @@ function Clients({ data, setData }) {
   const [form, setForm] = useState({});
   const [view, setView] = useState(null);
 
-  const openAdd = () => { setForm({ status:"actif", pack:"Essentiel", mrr:350 }); setModal("add"); };
+  const openAdd = () => { setForm({ status:"actif", pack:"Essentiel", mrr: packMrr("Essentiel"), startDate: today() }); setModal("add"); };
   const openEdit = (c) => { setForm({...c}); setModal("edit"); };
 
   const saveClient = () => {
     if (!form.name) return;
+    const client = { ...form, mrr: packMrr(form.pack) };
     setData(d => {
       const clients = modal==="edit"
-        ? d.clients.map(c => c.id===form.id ? form : c)
-        : [...d.clients, { ...form, id: uid() }];
+        ? d.clients.map(c => c.id===form.id ? client : c)
+        : [...d.clients, { ...client, id: uid() }];
       return { ...d, clients };
     });
     setModal(null);
@@ -258,7 +349,11 @@ function Clients({ data, setData }) {
   };
 
   const F = (k, label, opts) => opts
-    ? <Select label={label} value={form[k]||""} onChange={v => setForm(f=>({...f,[k]:v}))} options={opts} />
+    ? <Select label={label} value={form[k]||""} onChange={v => setForm(f=>({
+        ...f,
+        [k]: v,
+        ...(k === "pack" ? { mrr: packMrr(v) } : {})
+      }))} options={opts} />
     : <Input label={label} value={form[k]||""} onChange={v => setForm(f=>({...f,[k]:v}))} />;
 
   if (view) {
@@ -347,6 +442,10 @@ function Clients({ data, setData }) {
               <Badge label={c.pack} color={PACK_COLOR[c.pack]||C.gold} />
             </div>
             <div style={{ fontSize:11, color: C.gray3, marginTop:8 }}>{c.contact} · Depuis {fmtDate(c.startDate)}</div>
+            <div style={{ display:"flex", gap:8, marginTop:14, flexWrap:"wrap" }}>
+              <Btn small variant="ghost" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>✏️ Modifier</Btn>
+              <Btn small variant="danger" onClick={(e) => { e.stopPropagation(); deleteClient(c.id); }}>🗑 Supprimer</Btn>
+            </div>
           </Card>
         ))}
       </div>
@@ -361,7 +460,7 @@ function Clients({ data, setData }) {
             {F("email","Email")}
             {F("pack","Pack",["Starter","Essentiel","Premium"])}
             <Input label="MRR (€)" value={form.mrr||""} onChange={v=>setForm(f=>({...f,mrr:+v}))} type="number" />
-            {F("startDate","Date de début")}
+            <Input label="Date de début" value={form.startDate||""} onChange={v=>setForm(f=>({...f,startDate:v}))} type="date" />
             {F("status","Statut",["actif","en pause","résilié"])}
             <Input label="Notes" value={form.notes||""} onChange={v=>setForm(f=>({...f,notes:v}))} />
           </div>
@@ -381,13 +480,41 @@ function Pipeline({ data, setData }) {
   const [form, setForm] = useState({});
   const stages = ["contact","audit","devis","négociation","signé","perdu"];
 
+  const promoteSignedClient = (d, prospect) => {
+    if (prospect.stage !== "signé") return d;
+    const exists = d.clients.some(c => (c.email && c.email === prospect.email) || c.name === prospect.name);
+    if (exists) return d;
+    const client = {
+      id: uid(),
+      name: prospect.name,
+      type: prospect.type || "Nouveau",
+      contact: prospect.contact || "",
+      phone: prospect.phone || "",
+      email: prospect.email || "",
+      pack: "Essentiel",
+      mrr: 0,
+      status: "actif",
+      startDate: today(),
+      notes: prospect.notes || "",
+    };
+    return { ...d, clients: [...d.clients, client] };
+  };
+
   const saveProspect = () => {
     if (!form.name) return;
     setData(d => {
+      const isSigned = form.stage === "signé";
       const prospects = form.id
         ? d.prospects.map(p => p.id===form.id ? form : p)
-        : [...d.prospects, { ...form, id: uid(), stage: form.stage||"contact" }];
-      return { ...d, prospects };
+        : isSigned ? d.prospects : [...d.prospects, { ...form, id: uid(), stage: form.stage||"contact" }];
+      let next = { ...d, prospects };
+      if (isSigned) {
+        next = promoteSignedClient(next, form);
+        if (form.id) {
+          next = { ...next, prospects: next.prospects.filter(p => p.id !== form.id) };
+        }
+      }
+      return next;
     });
     setModal(false);
   };
@@ -400,7 +527,13 @@ function Pipeline({ data, setData }) {
         const next = stages[Math.min(Math.max(idx+dir, 0), stages.length-1)];
         return { ...p, stage: next };
       });
-      return { ...d, prospects };
+      const moved = prospects.find(p => p.id === id);
+      let next = { ...d, prospects };
+      if (moved?.stage === "signé") {
+        next = promoteSignedClient(next, moved);
+        next = { ...next, prospects: next.prospects.filter(p => p.id !== id) };
+      }
+      return next;
     });
   };
 
@@ -417,7 +550,8 @@ function Pipeline({ data, setData }) {
         {stages.filter(s => s !== "perdu").map(stage => {
           const items = data.prospects.filter(p => p.stage === stage);
           return (
-            <div key={stage}>
+            <div key={stage}
+              style={{ padding:8, borderRadius:14 }}>
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
                 <span style={{ fontSize:12, fontWeight:700, color: STAGE_COLOR[stage], textTransform:"uppercase", letterSpacing:.5 }}>
                   {STAGE_LABEL[stage]}
@@ -593,10 +727,51 @@ function Invoices({ data, setData }) {
   const total = data.invoices.reduce((s,i) => s + i.amount, 0);
   const paid  = data.invoices.filter(i=>i.status==="payée").reduce((s,i)=>s+i.amount,0);
   const pending = data.invoices.filter(i=>i.status==="en attente").reduce((s,i)=>s+i.amount,0);
+  const profile = data.profile || {};
+  const updateProfile = (key, value) => setData(d => ({ ...d, profile: { ...d.profile, [key]: value } }));
+
+  const sendInvoiceEmail = (invoice) => {
+    const client = data.clients.find(c => c.id === invoice.clientId);
+    if (!client?.email) return;
+    const subject = `Facture ${invoice.num} - ${profile.companyName}`;
+    const body = `Bonjour ${client.contact || client.name},%0D%0A%0D%0AVotre facture n°${invoice.num} de ${fmt(invoice.amount)} est disponible.` +
+      `%0D%0ADate d'émission : ${fmtDate(invoice.date)}%0D%0AÉchéance : ${fmtDate(invoice.dueDate)}` +
+      `%0D%0A%0D%0AN'hésitez pas à revenir vers moi pour toute question.%0D%0A%0D%0ACordialement,%0D%0A${profile.companyName}`;
+    window.location.href = `mailto:${client.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
+  const createMonthlyInvoices = () => {
+    setData(d => {
+      const month = new Date().toISOString().slice(0, 7);
+      const existing = new Set(d.invoices.filter(i => i.date?.slice(0,7) === month).map(i => i.clientId));
+      const lastDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+      let nextCount = d.invoices.length + 1;
+      const newInvoices = d.clients.filter(c => c.status === "actif" && !existing.has(c.id)).map(c => ({
+        id: uid(),
+        clientId: c.id,
+        num: invoiceNumber(nextCount++),
+        amount: c.mrr,
+        status: "en attente",
+        date: `${month}-01`,
+        dueDate: `${month}-${String(lastDay).padStart(2, "0")}`,
+        desc: `Pack ${c.pack} — ${invoiceMonthLabel(`${month}-01`)}`
+      }));
+      return newInvoices.length ? { ...d, invoices: [...d.invoices, ...newInvoices] } : d;
+    });
+  };
+
+  const openInvoicePdf = (invoice) => {
+    const client = data.clients.find(c => c.id === invoice.clientId);
+    if (!client) return;
+    const win = window.open();
+    if (!win) return;
+    win.document.write(buildInvoiceHtml(invoice, client, profile));
+    win.document.close();
+  };
 
   const save = () => {
     if (!form.clientId || !form.amount) return;
-    const nextNum = "2025-" + String(data.invoices.length + 1).padStart(3,"0");
+    const nextNum = invoiceNumber(data.invoices.length + 1);
     setData(d => {
       const invoices = form.id
         ? d.invoices.map(i => i.id===form.id ? form : i)
@@ -613,9 +788,20 @@ function Invoices({ data, setData }) {
 
   return (
     <div>
-      <SectionTitle action={<Btn small onClick={() => { setForm({}); setModal(true); }}>+ Nouvelle facture</Btn>}>
+      <SectionTitle action={<div style={{ display:"flex", gap:8 }}><Btn small onClick={() => { setForm({}); setModal(true); }}>+ Nouvelle facture</Btn><Btn small variant="ghost" onClick={createMonthlyInvoices}>Facturation auto</Btn></div>}>
         💰 Facturation & Revenus
       </SectionTitle>
+
+      <Card style={{ marginBottom:20 }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))", gap:14 }}>
+          <Input label="Nom société" value={profile.companyName||""} onChange={v => updateProfile("companyName", v)} />
+          <Input label="Adresse" value={profile.address||""} onChange={v => updateProfile("address", v)} />
+          <Input label="SIRET" value={profile.siret||""} onChange={v => updateProfile("siret", v)} />
+          <Input label="TVA intracom" value={profile.tva||""} onChange={v => updateProfile("tva", v)} />
+          <Input label="Email société" value={profile.email||""} onChange={v => updateProfile("email", v)} type="email" />
+          <Input label="Téléphone" value={profile.phone||""} onChange={v => updateProfile("phone", v)} />
+        </div>
+      </Card>
 
       <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:14, marginBottom:20 }}>
         {[["Total facturé", fmt(total), C.dark],["Encaissé", fmt(paid), C.green],["En attente", fmt(pending), C.orange]].map(([l,v,c]) => (
@@ -644,8 +830,10 @@ function Invoices({ data, setData }) {
                   <div style={{ fontSize:11, color: C.gray3 }}>Émise {fmtDate(inv.date)} · Échéance {fmtDate(inv.dueDate)}</div>
                 </div>
                 <div style={{ fontWeight:900, fontSize:16, color: isPaid?C.green:C.orange }}>{fmt(inv.amount)}</div>
-                <div style={{ display:"flex", gap:6 }}>
+                <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
                   {!isPaid && <Btn small variant="success" onClick={() => markPaid(inv.id)}>Marquer payée</Btn>}
+                  <Btn small variant="ghost" onClick={() => openInvoicePdf(inv)}>📄 PDF</Btn>
+                  <Btn small variant="ghost" onClick={() => sendInvoiceEmail(inv)} disabled={!data.clients.find(c => c.id === inv.clientId)?.email}>✉️ Email</Btn>
                   <Btn small variant="ghost" onClick={() => { setForm({...inv}); setModal(true); }}>✏️</Btn>
                   <Btn small variant="danger" onClick={() => del(inv.id)}>🗑</Btn>
                 </div>
@@ -838,11 +1026,16 @@ export default function App() {
   const [data, setDataRaw] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  // Load from storage on mount
+  // Load from storage on mount and create invoices for current month if needed
   useEffect(() => {
     (async () => {
       const stored = await load("crm_data");
-      setDataRaw(stored || SEED);
+      const initial = stored || SEED;
+      const next = ensureMonthlyInvoices(initial);
+      setDataRaw(next);
+      if (next !== initial) {
+        save("crm_data", next);
+      }
     })();
   }, []);
 
@@ -866,12 +1059,12 @@ export default function App() {
   const props = { data, setData };
 
   return (
-    <div style={{ minHeight:"100vh", background: C.gray, fontFamily:"'DM Sans',system-ui,sans-serif", color: C.text }}>
+    <div style={{ minHeight:"100vh", background: C.gray, fontFamily:"'DM Sans',system-ui,sans-serif", color: C.text, overflowY: "scroll" }}>
       {/* Top nav */}
       <div style={{ background: C.dark, position:"sticky", top:0, zIndex:50,
-        boxShadow:"0 2px 12px rgba(0,0,0,.3)" }}>
+        boxShadow:"0 2px 12px rgba(0,0,0,.3)", minHeight:112 }}>
         <div style={{ maxWidth:1200, margin:"0 auto", padding:"0 16px",
-          display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+          display:"flex", alignItems:"center", justifyContent:"space-between", minHeight:56 }}>
           <div style={{ display:"flex", alignItems:"center", gap:10, padding:"14px 0" }}>
             <span style={{ fontSize:20 }}>🍽️</span>
             <span style={{ fontWeight:900, fontSize:17, color: C.white }}>
@@ -883,7 +1076,7 @@ export default function App() {
           </div>
         </div>
         {/* Nav tabs */}
-        <div style={{ display:"flex", overflowX:"auto", borderTop:`1px solid ${C.dark3}` }}>
+        <div style={{ display:"flex", overflowX:"auto", borderTop:`1px solid ${C.dark3}`, minHeight:52, alignItems:"center" }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               style={{ padding:"10px 18px", background:"none", border:"none", cursor:"pointer",
